@@ -27,3 +27,8 @@ export interface ExclusiveStop {
 export function deliveryPercent(tour: Pick<ExclusiveTour, "stops" | "delivered">) {
   return tour.stops > 0 ? Math.round(tour.delivered / tour.stops * 100) : 0;
 }
+
+export const routeLabels = { geplant: "Geplant", aktiv: "Unterwegs", abgeschlossen: "Abgeschlossen" };
+export const stopLabels = { offen: "Offen", erledigt: "Zugestellt", uebersprungen: "Nicht zugestellt" };
+export const dateLabel = (date: string) => new Intl.DateTimeFormat("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Berlin" }).format(new Date(`${date}T12:00:00+01:00`));
+export const timeLabel = (date: string) => new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }).format(new Date(date));

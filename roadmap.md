@@ -1,4 +1,5 @@
 # Tasks
+- [x] Add merchant exclusive-tour PDF printing beside the stop button and inside the details dialog; verify both entry points.
 - [x] Add admin-controlled exclusive-tour access, a merchant page with current/upcoming tours and paginated history, and live stop progress.
 - [x] Test access isolation, activation and tour details end-to-end.
 - [x] Add explicit single-day / same-series deletion for driver schedules, including recurring and date-range entries.

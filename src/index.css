@@ -7,7 +7,7 @@ All colors MUST be HSL.
 */
 
 @layer base {
-  :root {
+  :root, .light {
     --background: 140 10% 97%;
     --foreground: 160 30% 8%;
 

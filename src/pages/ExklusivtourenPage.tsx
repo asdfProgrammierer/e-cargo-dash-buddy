@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate } from "react-router-dom";
-import { Route, CalendarDays, Package, ChevronRight, ChevronLeft, RefreshCw } from "lucide-react";
+import { Route, CalendarDays, Package, ChevronRight, ChevronLeft, RefreshCw, Printer, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/context/AuthContext";
 import { useExclusiveToursAccess } from "@/hooks/useExclusiveToursAccess";
-import { deliveryPercent, type ExclusiveTour, type ExclusiveStop } from "@/lib/exclusiveTours";
+import { deliveryPercent, dateLabel, timeLabel, routeLabels, stopLabels, type ExclusiveTour, type ExclusiveStop } from "@/lib/exclusiveTours";
+import { buildExclusiveTourPdf } from "@/lib/exclusiveTourPrint";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { PageHead } from "@/components/PageHead";
 import { Button } from "@/components/ui/button";
@@ -14,11 +16,6 @@ import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-const routeLabels = { geplant: "Geplant", aktiv: "Unterwegs", abgeschlossen: "Abgeschlossen" };
-const stopLabels = { offen: "Offen", erledigt: "Zugestellt", uebersprungen: "Nicht zugestellt" };
-const dateLabel = (date: string) => new Intl.DateTimeFormat("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Berlin" }).format(new Date(`${date}T12:00:00+01:00`));
-const timeLabel = (date: string) => new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }).format(new Date(date));
-
 export default function ExklusivtourenPage() {
   const { user, ownerUserId } = useAuth();
   const access = useExclusiveToursAccess();
@@ -26,6 +23,7 @@ export default function ExklusivtourenPage() {
   const [history, setHistory] = useState(false);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<ExclusiveTour | null>(null);
+  const [printingId, setPrintingId] = useState<string | null>(null);
   const tours = useQuery({
     queryKey: ["exclusive-tours", "list", user?.id, ownerUserId, history, page],
     enabled: access.data === true,
@@ -63,6 +61,33 @@ export default function ExklusivtourenPage() {
     return () => { clearTimeout(timer); void supabase.removeChannel(channel); };
   }, [access.data, ownerUserId, user?.id, client]);
 
+  const printTour = async (tour: ExclusiveTour) => {
+    if (printingId || access.data !== true) return;
+    // Open during the click, before awaiting data, to avoid popup blockers.
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) { toast.error("Bitte Popups erlauben, um die Tour zu drucken."); return; }
+    printWindow.opener = null;
+    printWindow.document.title = "Druckansicht wird geladen…";
+    setPrintingId(tour.id);
+    try {
+      const [{ data, error }, refreshed] = await Promise.all([
+        supabase.rpc("merchant_exclusive_tour_detail", { _route_id: tour.id }),
+        tours.refetch(),
+      ]);
+      if (error) throw error;
+      if (refreshed.error) throw refreshed.error;
+      const currentTour = refreshed.data?.routes.find(item => item.id === tour.id) ?? tour;
+      const doc = await buildExclusiveTourPdf(currentTour, (data ?? []) as unknown as ExclusiveStop[]);
+      const url = URL.createObjectURL(doc.output("blob"));
+      if (printWindow.closed) { URL.revokeObjectURL(url); return; }
+      printWindow.location.replace(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 300000);
+    } catch {
+      printWindow.close();
+      toast.error("Die Druckansicht konnte nicht erstellt werden. Bitte erneut versuchen.");
+    } finally { setPrintingId(null); }
+  };
+
   if (access.data === false) return <Navigate to="/" replace />;
 
   return (
@@ -88,7 +113,10 @@ export default function ExklusivtourenPage() {
                 <div className="flex items-start justify-between gap-3"><h2 className="font-semibold text-lg break-words min-w-0">{tour.name}</h2><Badge variant={tour.status === "aktiv" ? "default" : "secondary"} className="shrink-0">{routeLabels[tour.status]}</Badge></div>
                 <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-muted-foreground"><span className="flex items-center gap-2"><CalendarDays className="h-4 w-4" />{dateLabel(tour.datum)} · {tour.start_time.slice(0, 5)} Uhr</span><span className="flex items-center gap-2"><Package className="h-4 w-4" />{tour.parcels} Pakete</span></div>
                 <div className="space-y-2"><div className="flex flex-wrap justify-between gap-2 text-sm"><span>{tour.delivered} von {tour.stops} Stopps zugestellt</span><span className="font-semibold text-primary">{deliveryPercent(tour)} %</span></div><Progress value={deliveryPercent(tour)} aria-label="Zustellfortschritt" />{tour.skipped > 0 && <p className="text-sm text-warning">{tour.skipped} nicht zugestellt</p>}</div>
-                <Button variant="outline" className="w-full justify-between" onClick={() => setSelected(tour)}>Stopps ansehen<ChevronRight className="h-4 w-4" /></Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" className="flex-1 justify-between" onClick={() => setSelected(tour)}>Stopps ansehen<ChevronRight className="h-4 w-4" /></Button>
+                  <Button variant="outline" disabled={printingId !== null} onClick={() => void printTour(tour)}>{printingId === tour.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Printer className="mr-2 h-4 w-4" />}{printingId === tour.id ? "Wird erstellt…" : "Drucken"}</Button>
+                </div>
               </article>
             ))}
           </div>
@@ -97,7 +125,7 @@ export default function ExklusivtourenPage() {
       </div>
       <Dialog open={!!selected && access.data === true} onOpenChange={open => { if (!open) setSelected(null); }}>
         <DialogContent className="max-w-3xl max-h-[85dvh] flex flex-col min-w-0">
-          <DialogHeader><DialogTitle className="break-words pr-6">{selected?.name}</DialogTitle>{selected && <p className="text-sm text-muted-foreground">{dateLabel(selected.datum)} · {selected.start_time.slice(0, 5)} Uhr</p>}</DialogHeader>
+          <DialogHeader className="shrink-0"><div className="flex flex-wrap items-start justify-between gap-3 pr-6"><DialogTitle className="min-w-0 flex-1 break-words">{selected?.name}</DialogTitle>{selected && <Button variant="outline" size="sm" disabled={printingId !== null} onClick={() => void printTour(selected)}>{printingId === selected.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Printer className="mr-2 h-4 w-4" />}{printingId === selected.id ? "Wird erstellt…" : "Drucken"}</Button>}</div>{selected && <p className="text-sm text-muted-foreground">{dateLabel(selected.datum)} · {selected.start_time.slice(0, 5)} Uhr</p>}</DialogHeader>
           <div className="overflow-y-auto min-h-0">
             {details.isPending ? <p role="status" className="py-6">Stopps werden geladen…</p> : details.isError ? <p role="alert" className="text-destructive">Stopps konnten nicht geladen werden.</p> : details.data?.length === 0 ? <p className="py-6 text-muted-foreground">Keine Sendungen auf dieser Tour.</p> : (
               <ol className="divide-y divide-border">{details.data?.map(stop => <li key={stop.id} className="py-4 flex gap-3">

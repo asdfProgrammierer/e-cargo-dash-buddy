@@ -1,4 +1,5 @@
 # Project rules
+- Merchant exclusive-tour PDFs consume only the existing owner-scoped RPC projection and share date/status formatting with the merchant page; never reuse the admin route-print query, to avoid exposing internal tour data.
 - Merchant exclusive tours use authenticated, owner-scoped read-only RPC projections gated by an admin-protected profile flag; never widen route/driver RLS for this view. Order realtime invalidates the session-scoped queries, with foreground refresh covering route-only changes.
 - Manual and spreadsheet order creation share `orderCreationError` for known configuration failures; failed import callbacks return an empty array so input is retained and success is not reported.
 - Excel import previews contain table scrolling locally with fixed column widths and a sticky, wrapping action header; admin dialogs constrain width and height so long files cannot push import controls outside the dialog.
