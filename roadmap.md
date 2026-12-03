@@ -1,4 +1,5 @@
 # Tasks
+- [x] Add the driver notification-card reminder only for recipients without email; unit-tested and checked with browser fixtures on mobile/desktop, customer tracking unchanged (real driver flow not verified: no active stops available in current session).
 - [x] Add merchant exclusive-tour PDF printing beside the stop button and inside the details dialog; verify both entry points.
 - [x] Add admin-controlled exclusive-tour access, a merchant page with current/upcoming tours and paginated history, and live stop progress.
 - [x] Test access isolation, activation and tour details end-to-end.

@@ -1,4 +1,5 @@
 # Project rules
+- Driver notification-card visibility uses the tested `needsNotificationCard` helper; recipient email travels with cached stop data so the reminder also works offline without changing delivery status handling.
 - Merchant exclusive-tour PDFs consume only the existing owner-scoped RPC projection and share date/status formatting with the merchant page; never reuse the admin route-print query, to avoid exposing internal tour data.
 - Merchant exclusive tours use authenticated, owner-scoped read-only RPC projections gated by an admin-protected profile flag; never widen route/driver RLS for this view. Order realtime invalidates the session-scoped queries, with foreground refresh covering route-only changes.
 - Manual and spreadsheet order creation share `orderCreationError` for known configuration failures; failed import callbacks return an empty array so input is retained and success is not reported.

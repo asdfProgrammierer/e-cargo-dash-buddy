@@ -18,6 +18,7 @@ import { getCurrentGps } from "@/lib/gps";
 import { startBackgroundGpsWatcher } from "@/lib/backgroundGps";
 import { Capacitor } from "@capacitor/core";
 import { driverBtn } from "@/lib/driverButtonConfig";
+import { needsNotificationCard } from "@/lib/driverNotificationCard";
 import {
   enqueueDelivery,
   onDeliverySynced,
@@ -42,6 +43,7 @@ interface Stop {
     empfaenger_plz: string;
     empfaenger_stadt: string;
     empfaenger_telefon: string | null;
+    empfaenger_email?: string | null;
     pakete: number;
     notizen: string | null;
     lat: number | null;
@@ -166,7 +168,7 @@ const DriverRouteDetailPage = () => {
     const { data, error } = await supabase
       .from("route_stops")
       .select(
-        "id, position, status, eta, notiz, order_id, orders(id, auftrags_nr, absender_name, empfaenger_name, empfaenger_adresse, empfaenger_plz, empfaenger_stadt, empfaenger_telefon, pakete, notizen, lat, lng, signature_required)",
+        "id, position, status, eta, notiz, order_id, orders(id, auftrags_nr, absender_name, empfaenger_name, empfaenger_adresse, empfaenger_plz, empfaenger_stadt, empfaenger_telefon, empfaenger_email, pakete, notizen, lat, lng, signature_required)",
       )
       .eq("route_id", id)
       .order("position", { ascending: true });
@@ -941,13 +943,22 @@ const DriverRouteDetailPage = () => {
       <Sheet open={!!activeStop} onOpenChange={(o) => !o && setActiveStop(null)}>
         <SheetContent
           side="bottom"
-          className="rounded-t-2xl pb-[max(env(safe-area-inset-bottom),1rem)]"
+          className="rounded-t-2xl max-h-[95dvh] overflow-y-auto pb-[max(env(safe-area-inset-bottom),1rem)]"
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
           <SheetHeader>
             <SheetTitle>Grund auswählen</SheetTitle>
           </SheetHeader>
           <div className="py-4 space-y-4">
+            {activeStop?.order && needsNotificationCard(activeStop.order.empfaenger_email) && (
+              <div role="note" className="rounded-lg border-2 border-destructive bg-destructive/10 p-4 text-destructive">
+                <p className="font-semibold">Bitte Benachrichtigungskarte einwerfen</p>
+                <p className="mt-2 text-sm">Sendungsnummer:</p>
+                <p className="mt-1 break-all font-mono text-2xl font-bold leading-tight">
+                  {activeStop.order.auftrags_nr}
+                </p>
+              </div>
+            )}
             <RadioGroup value={reason} onValueChange={setReason} className="space-y-2">
               {REASONS.map((r) => (
                 <label
