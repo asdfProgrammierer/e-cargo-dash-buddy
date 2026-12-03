@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { buildTrackingUrl } from "../_shared/site-url.ts";
+import { applyEtaShift, computeEtaShiftMs } from "../_shared/eta-shift.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -103,7 +104,7 @@ Deno.serve(async (req) => {
     // Verify driver owns this stop's route
     const { data: stop, error: stopErr } = await admin
       .from("route_stops")
-      .select("id, order_id, route_id, routes!inner(driver_id, drivers!inner(auth_user_id))")
+      .select("id, order_id, route_id, status, eta, routes!inner(driver_id, drivers!inner(auth_user_id))")
       .eq("id", stopId)
       .maybeSingle();
 
@@ -140,21 +141,19 @@ Deno.serve(async (req) => {
 
     const stopUpdate: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
     if (reason) stopUpdate.notiz = reason;
+    let completedAt = new Date();
+    if (typeof body.completed_at === "string") {
+      const c = new Date(body.completed_at);
+      const now = Date.now();
+      if (!isNaN(c.getTime()) && c.getTime() <= now + 5 * 60_000 && c.getTime() >= now - 48 * 3600_000) {
+        completedAt = c;
+      }
+    }
     if (status === "erledigt") {
       stopUpdate.delivery_mode = deliveryMode ?? "persoenlich";
       stopUpdate.delivery_note = deliveryNote ?? null;
       stopUpdate.delivery_recipient = deliveryRecipient ?? null;
-      // Offline nachgesendete Zustellungen behalten ihren echten Zeitpunkt
-      // (max. 48 h zurück, nicht in der Zukunft).
-      let deliveredAt = new Date();
-      if (typeof body.completed_at === "string") {
-        const c = new Date(body.completed_at);
-        const now = Date.now();
-        if (!isNaN(c.getTime()) && c.getTime() <= now + 5 * 60_000 && c.getTime() >= now - 48 * 3600_000) {
-          deliveredAt = c;
-        }
-      }
-      stopUpdate.delivered_at = deliveredAt.toISOString();
+      stopUpdate.delivered_at = completedAt.toISOString();
     }
     if (status === "erledigt" || status === "uebersprungen") {
       if (completedLat !== undefined && completedLng !== undefined) {
@@ -358,6 +357,7 @@ Deno.serve(async (req) => {
     // bis zur Ankunft am Depot weiterläuft. Der Fahrer beendet die Tour erst
     // manuell am Depot (driver-complete-route).
     let allStopsDone = false;
+    let etaShiftMinutes: number | null = null;
     let endDepot: {
       id: string;
       name: string;
@@ -369,6 +369,40 @@ Deno.serve(async (req) => {
     } | null = null;
 
     if (stop?.route_id) {
+      // Dynamische ETA-Anpassung: nach jedem 3. abgeschlossenen Stopp (erledigt oder übersprungen)
+      // werden alle noch offenen Stopps um die Abweichung verschoben, sofern |Abweichung| >= 10 Min.
+      const justFinished =
+        stop.status === "offen" && (status === "erledigt" || status === "uebersprungen");
+      if (justFinished && stop.eta) {
+        const { count: finishedCount } = await admin
+          .from("route_stops")
+          .select("id", { count: "exact", head: true })
+          .eq("route_id", stop.route_id)
+          .in("status", ["erledigt", "uebersprungen"]);
+
+        const shiftMs = computeEtaShiftMs(finishedCount ?? 0, stop.eta as string, completedAt);
+        if (shiftMs !== null) {
+          const { data: openStops } = await admin
+            .from("route_stops")
+            .select("id, eta")
+            .eq("route_id", stop.route_id)
+            .eq("status", "offen")
+            .not("eta", "is", null);
+
+          if (openStops && openStops.length > 0) {
+            await Promise.all(
+              openStops.map((s: { id: string; eta: string | null }) => {
+                const nextEta = applyEtaShift(s.eta, shiftMs);
+                return nextEta
+                  ? admin.from("route_stops").update({ eta: nextEta }).eq("id", s.id)
+                  : Promise.resolve();
+              }),
+            );
+            etaShiftMinutes = Math.round(shiftMs / 60_000);
+          }
+        }
+      }
+
       const { count: openCount } = await admin
         .from("route_stops")
         .select("id", { count: "exact", head: true })
@@ -415,7 +449,12 @@ Deno.serve(async (req) => {
     }
 
     return new Response(
-      JSON.stringify({ ok: true, all_stops_done: allStopsDone, end_depot: endDepot }),
+      JSON.stringify({
+        ok: true,
+        all_stops_done: allStopsDone,
+        end_depot: endDepot,
+        eta_shift_minutes: etaShiftMinutes,
+      }),
       {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
