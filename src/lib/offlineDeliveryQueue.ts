@@ -28,7 +28,7 @@ export interface QueuedDelivery {
 
 export interface SyncResult {
   item: QueuedDelivery;
-  data: { route_completed?: boolean; end_depot?: unknown } | null;
+  data: { all_stops_done?: boolean; end_depot?: unknown } | null;
 }
 
 export type SyncState = { pending: number; syncing: boolean; online: boolean; lastError?: string };

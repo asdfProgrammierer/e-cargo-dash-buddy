@@ -354,8 +354,10 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Check if all stops of this route are done -> close route + return depot
-    let routeCompleted = false;
+    // Alle Kundenstopps erledigt -> Route bleibt aktiv, damit die Arbeitszeit
+    // bis zur Ankunft am Depot weiterläuft. Der Fahrer beendet die Tour erst
+    // manuell am Depot (driver-complete-route).
+    let allStopsDone = false;
     let endDepot: {
       id: string;
       name: string;
@@ -374,27 +376,13 @@ Deno.serve(async (req) => {
         .eq("status", "offen");
 
       if ((openCount ?? 0) === 0) {
-        await admin
-          .from("routes")
-          .update({ status: "abgeschlossen", updated_at: new Date().toISOString() })
-          .eq("id", stop.route_id);
-        routeCompleted = true;
+        allStopsDone = true;
 
         const { data: routeRow } = await admin
           .from("routes")
-          .select("end_depot_id, start_depot_id, driver_id")
+          .select("end_depot_id, start_depot_id")
           .eq("id", stop.route_id)
           .maybeSingle();
-
-        // Arbeitszeit endet mit dem Abschluss des letzten Stopps.
-        if (routeRow?.driver_id) {
-          const { error: sessErr } = await admin
-            .from("driver_work_sessions")
-            .update({ ended_at: new Date().toISOString(), end_reason: "route_completed" })
-            .eq("driver_id", routeRow.driver_id)
-            .is("ended_at", null);
-          if (sessErr) console.error("end work session failed", sessErr);
-        }
 
         let depotId = routeRow?.end_depot_id ?? routeRow?.start_depot_id ?? null;
         if (!depotId) {
@@ -427,7 +415,7 @@ Deno.serve(async (req) => {
     }
 
     return new Response(
-      JSON.stringify({ ok: true, route_completed: routeCompleted, end_depot: endDepot }),
+      JSON.stringify({ ok: true, all_stops_done: allStopsDone, end_depot: endDepot }),
       {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },

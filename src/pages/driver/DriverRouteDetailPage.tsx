@@ -103,6 +103,7 @@ const DriverRouteDetailPage = () => {
   const [routeStatus, setRouteStatus] = useState<string>("geplant");
   const [endDepot, setEndDepot] = useState<Depot | null>(null);
   const [startingRoute, setStartingRoute] = useState(false);
+  const [finishingRoute, setFinishingRoute] = useState(false);
   const [stops, setStops] = useState<Stop[]>([]);
   const stopsRef = useRef<Stop[]>([]);
   useEffect(() => { stopsRef.current = stops; }, [stops]);
@@ -437,17 +438,10 @@ const DriverRouteDetailPage = () => {
         });
         if (archived) toast.success("Lieferschein archiviert");
       }
-      const result = data as { route_completed?: boolean; end_depot?: Depot | null } | null;
-      if (result?.route_completed) {
-        const depot = result.end_depot ?? endDepot;
-        setRouteStatus("abgeschlossen");
-        if (depot) {
-          setEndDepot(depot);
-          toast.success("Route abgeschlossen · Navigation zum Depot startet");
-          setTimeout(() => navigateToDepot(depot), 800);
-        } else {
-          toast.success("Route abgeschlossen");
-        }
+      const result = data as { all_stops_done?: boolean; end_depot?: Depot | null } | null;
+      if (result?.all_stops_done) {
+        if (result.end_depot) setEndDepot(result.end_depot);
+        toast.success("Alle Kundenstopps erledigt – bitte Tour am Depot beenden");
       }
       void load();
     });
@@ -638,6 +632,24 @@ const DriverRouteDetailPage = () => {
     openMapsNavigation(addrText, depot.lat, depot.lng);
   };
 
+  // Tour manuell beenden, nachdem der Fahrer am Depot angekommen ist.
+  // Endet die Arbeitszeit-Session und schließt die Route ab.
+  const completeRoute = async () => {
+    if (!id || finishingRoute) return;
+    setFinishingRoute(true);
+    const { data, error } = await supabase.functions.invoke("driver-complete-route", {
+      body: { route_id: id },
+    });
+    setFinishingRoute(false);
+    if (error || (data as any)?.error) {
+      toast.error((data as any)?.error ?? "Tour konnte nicht beendet werden");
+      return;
+    }
+    setRouteStatus("abgeschlossen");
+    toast.success("Tour abgeschlossen – Arbeitszeit bis zur Depoterreichung erfasst");
+    void load();
+  };
+
   const openMapsNavigation = (addrText: string, lat: number | null, lng: number | null) => {
     const addr = encodeURIComponent(addrText);
     const hasCoords = lat != null && lng != null;
@@ -750,6 +762,52 @@ const DriverRouteDetailPage = () => {
                 Navigation zum Depot
               </Button>
             )}
+          </div>
+        </div>
+      )}
+
+      {!isPlanned && !isCompleted && !nextStop && (
+        <div className="sticky top-[5.75rem] z-[4] px-4 pt-3">
+          <div className="bg-primary text-primary-foreground rounded-xl p-4 shadow-md">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="flex-shrink-0 w-11 h-11 rounded-full bg-primary-foreground/15 flex items-center justify-center">
+                <Home className="h-5 w-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-[11px] uppercase tracking-wide opacity-80">
+                  {endDepot ? `Rückfahrt zum Depot · ${endDepot.name}` : "Rückfahrt zum Depot"}
+                </div>
+                <div className="font-semibold">Alle Kundenstopps erledigt</div>
+                <div className="text-xs opacity-90">
+                  Bitte beende die Tour erst nach Ankunft am Depot.
+                </div>
+              </div>
+            </div>
+            {endDepot && (
+              <Button
+                type="button"
+                variant="secondary"
+                className={driverBtn.form + " mb-2"}
+                onClick={() => navigateToDepot(endDepot)}
+              >
+                <Navigation className="h-4 w-4 mr-2" />
+                Navigation zum Depot
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              className={driverBtn.form}
+              onClick={completeRoute}
+              disabled={finishingRoute}
+            >
+              {finishingRoute ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 mr-2" />
+              )}
+              Am Depot angekommen · Tour abschließen
+            </Button>
           </div>
         </div>
       )}

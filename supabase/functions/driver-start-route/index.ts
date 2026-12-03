@@ -58,6 +58,34 @@ Deno.serve(async (req) => {
       .eq("id", routeId);
     if (rUpdErr) return json({ error: rUpdErr.message }, 400);
 
+    // Arbeitszeit-Session öffnen, damit die Zeit ab Tourstart zählt –
+    // unabhängig davon, ob der Fahrer den Live-Standort freigegeben hat.
+    try {
+      const { data: routeFull } = await admin
+        .from("routes")
+        .select("driver_id, start_depot_id, end_depot_id")
+        .eq("id", routeId)
+        .maybeSingle();
+      if (routeFull?.driver_id) {
+        const { data: openSess } = await admin
+          .from("driver_work_sessions")
+          .select("id")
+          .eq("driver_id", routeFull.driver_id)
+          .is("ended_at", null)
+          .maybeSingle();
+        if (!openSess) {
+          await admin.from("driver_work_sessions").insert({
+            driver_id: routeFull.driver_id,
+            route_id: routeId,
+            start_depot_id: routeFull.start_depot_id ?? null,
+            end_depot_id: routeFull.end_depot_id ?? routeFull.start_depot_id ?? null,
+          });
+        }
+      }
+    } catch (e) {
+      console.error("work session open failed", e);
+    }
+
     // Collect order ids from this route's stops
     const { data: stops } = await admin
       .from("route_stops")
