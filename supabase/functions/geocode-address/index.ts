@@ -139,8 +139,44 @@ Deno.serve(async (req) => {
 
     const candidates: Candidate[] = [];
 
-    // 1) OpenRouteService (Pelias)
-    if (apiKey) {
+    // 1) Google Geocoding (optional, nur wenn GOOGLE_MAPS_API_KEY gesetzt ist).
+    //    Bei Kontingent-Ende, Fehler oder fehlendem Key geht es nahtlos mit ORS/OSM weiter.
+    const googleKey = Deno.env.get("GOOGLE_MAPS_API_KEY");
+    if (googleKey) {
+      try {
+        const u = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+        u.searchParams.set("address", text);
+        u.searchParams.set("region", "de");
+        u.searchParams.set("language", "de");
+        u.searchParams.set("components", "country:DE");
+        u.searchParams.set("key", googleKey);
+        const r = await fetchWithTimeout(u.toString(), { headers: { Accept: "application/json" } });
+        const j = r.ok ? await r.json() : null;
+        if (!j || j.status !== "OK") {
+          if (j?.status !== "ZERO_RESULTS") console.warn(`[geocode] google ${r.status} ${j?.status ?? ""} – Fallback auf ORS/OSM`);
+        } else {
+          for (const g of (j.results ?? []) as any[]) {
+            const comp = (t: string) => (g.address_components ?? []).find((c: any) => c.types?.includes(t))?.long_name ?? null;
+            if (!g.geometry?.location) continue;
+            candidates.push({
+              lat: Number(g.geometry.location.lat),
+              lng: Number(g.geometry.location.lng),
+              formatted: g.formatted_address ?? text,
+              housenumber: comp("street_number"),
+              postcode: comp("postal_code"),
+              street: comp("route"),
+              provider: "google",
+              layer: g.geometry.location_type ?? null,
+            });
+          }
+        }
+      } catch (e) {
+        console.warn("[geocode] google failed – Fallback auf ORS/OSM", e);
+      }
+    }
+
+    // 2) OpenRouteService (Pelias) – nur falls Google nichts Exaktes geliefert hat
+    if (apiKey && !candidates.some((c) => classify(c).quality === "exact")) {
       for (const layers of ["address", undefined]) {
         try {
           const url = new URL("https://api.heigit.org/pelias/v1/search");
@@ -178,7 +214,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    // 2) Nominatim (OSM)
+    // 3) Nominatim (OSM)
     if (!candidates.some((c) => classify(c).quality === "exact")) {
       try {
         const u = new URL("https://nominatim.openstreetmap.org/search");
@@ -222,7 +258,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    // 3) Photon (komoot, OSM-based)
+    // 4) Photon (komoot, OSM-based)
     if (!candidates.some((c) => classify(c).quality === "exact")) {
       try {
         const u = new URL("https://photon.komoot.io/api/");
@@ -258,7 +294,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    // 4) Vorschlag: Straße existiert in dieser PLZ nicht → gleiche Straße ohne PLZ suchen.
+    // 5) Vorschlag: Straße existiert in dieser PLZ nicht → gleiche Straße ohne PLZ suchen.
     let suggestion: string | null = null;
     if (!body.query && wantedStreet && plz && !candidates.some((c) => streetOk(c) && c.street && (!c.postcode || c.postcode === plz))) {
       try {
