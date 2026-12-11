@@ -1,4 +1,5 @@
 # Project rules
+- Driver same-address hints use the tested `sameAddressStops` helper (open stops, normalized street + PLZ) so drivers take all parcels for one address in a single walk.
 - Driver notification-card visibility uses the tested `needsNotificationCard` helper; recipient email travels with cached stop data so the reminder also works offline without changing delivery status handling.
 - A driver route stays `aktiv` after the last customer stop: the UI offers the depot as the next target, and only `driver-complete-route` (owner-checked, open-stop-guarded) closes the route and ends the `driver_work_sessions` row, so the return trip counts into work-time statistics; `driver-start-route` opens that session regardless of GPS permission.
 - Merchant exclusive-tour PDFs consume only the existing owner-scoped RPC projection and share date/status formatting with the merchant page; never reuse the admin route-print query, to avoid exposing internal tour data.

@@ -18,6 +18,7 @@ import { getCurrentGps } from "@/lib/gps";
 import { startBackgroundGpsWatcher } from "@/lib/backgroundGps";
 import { Capacitor } from "@capacitor/core";
 import { driverBtn } from "@/lib/driverButtonConfig";
+import { sameAddressStops, totalParcels } from "@/lib/driverSameAddress";
 import { needsNotificationCard } from "@/lib/driverNotificationCard";
 import {
   enqueueDelivery,
@@ -831,6 +832,15 @@ const DriverRouteDetailPage = () => {
                 <div className="text-xs opacity-90 truncate">
                   {nextStop.order.empfaenger_adresse}, {nextStop.order.empfaenger_plz} {nextStop.order.empfaenger_stadt}
                 </div>
+                {(() => {
+                  const same = sameAddressStops(stops, nextStop);
+                  if (same.length === 0) return null;
+                  return (
+                    <div className="mt-2 rounded-md bg-amber-400 text-amber-950 px-2 py-1.5 text-xs font-semibold">
+                      📦 {same.length + 1} Sendungen für diese Adresse – bitte {totalParcels(nextStop, same)} Pakete mitnehmen
+                    </div>
+                  );
+                })()}
               </div>
               <ArrowRight className="h-5 w-5 flex-shrink-0 opacity-90" />
             </div>
@@ -905,6 +915,18 @@ const DriverRouteDetailPage = () => {
                       <span className="flex items-center gap-1"><Package className="h-3 w-3" />{o.pakete}</span>
                       <span className="font-medium text-foreground truncate">Abs.: {o.absender_name}</span>
                     </div>
+                    {(() => {
+                      const same = sameAddressStops(stops, s);
+                      if (same.length === 0) return null;
+                      return (
+                        <div className="mt-2 p-2 rounded border-2 border-amber-500 bg-amber-100 text-amber-950 dark:bg-amber-500/20 dark:text-amber-100">
+                          <div className="text-sm font-bold">📦 Achtung: {same.length + 1} Sendungen für diese Adresse!</div>
+                          <div className="text-xs mt-0.5">
+                            Bitte direkt {totalParcels(s, same)} Pakete mitnehmen · auch Stopp {same.map((x) => `#${x.position + 1} (${x.order?.auftrags_nr})`).join(", ")}
+                          </div>
+                        </div>
+                      );
+                    })()}
                     {(() => {
                       const { customerInstructions, internalNotes } = splitNotes(o.notizen);
                       return (
